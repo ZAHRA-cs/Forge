@@ -13,6 +13,7 @@ RUN groupadd --gid 10001 forge \
        --shell /usr/sbin/nologin forge
 
 COPY server.py .
+COPY forge/ ./forge/
 
 USER 10001:10001
 
