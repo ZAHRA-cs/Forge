@@ -27,10 +27,8 @@ htmlcov/
 **/*.key
 
 # Tests and documentation
-tests/
 docs/
 README.md
-requirements-dev.txt
 
 # Editor files and logs
 **/*.swp
