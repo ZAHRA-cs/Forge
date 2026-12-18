@@ -209,7 +209,11 @@ print(json.dumps(answers))
                              timeout=120).stdout.decode().strip()
             assert owns(app_id)
             app = inspect(app_id)
+            # Compose may recreate dependencies while starting the app.
+            migration_id = command(compose + ["ps", "--all", "--quiet", "migrate"]).stdout.decode().strip()
+            assert owns(migration_id)
             migration = inspect(migration_id)
+            assert migration["State"]["Status"] == "exited" and migration["State"]["ExitCode"] == 0
             assert app["Config"]["User"] == "10001:10001"
             assert not app["HostConfig"].get("PortBindings")
             assert datetime.fromisoformat(app["State"]["StartedAt"].replace("Z", "+00:00")) >= datetime.fromisoformat(
