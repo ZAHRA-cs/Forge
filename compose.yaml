@@ -1,0 +1,73 @@
+services:
+  db:
+    image: postgres:17.7-bookworm
+    environment:
+      POSTGRES_DB: ${FORGE_DB_NAME:-forge}
+      POSTGRES_USER: forge_admin
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_admin
+    secrets:
+      - postgres_admin
+      - migration_password
+      - app_password
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infra/postgres/00-roles.sh:/docker-entrypoint-initdb.d/00-roles.sh:ro
+    networks: [database]
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -h 127.0.0.1 -U forge_admin -d "$$POSTGRES_DB"
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+
+  migrate:
+    image: ${FORGE_IMAGE:-forge:dev}
+    build:
+      context: .
+      target: runtime
+    command: ["python", "-m", "alembic", "upgrade", "head"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://forge_migrator@db:5432/${FORGE_DB_NAME:-forge}
+      DATABASE_PASSWORD_FILE: /run/secrets/migration_password
+    secrets: [migration_password]
+    networks: [database]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  app:
+    image: ${FORGE_IMAGE:-forge:dev}
+    build:
+      context: .
+      target: runtime
+    environment:
+      DATABASE_URL: postgresql+psycopg://forge_app@db:5432/${FORGE_DB_NAME:-forge}
+      DATABASE_PASSWORD_FILE: /run/secrets/app_password
+    secrets: [app_password]
+    ports:
+      - "127.0.0.1:${FORGE_HTTP_PORT:-5000}:5000"
+    networks: [frontend, database]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+networks:
+  frontend:
+  database:
+    internal: true
+
+volumes:
+  postgres-data:
+
+secrets:
+  postgres_admin:
+    file: ${FORGE_SECRETS_DIR:-./secrets/development}/postgres_admin
+  migration_password:
+    file: ${FORGE_SECRETS_DIR:-./secrets/development}/migration_password
+  app_password:
+    file: ${FORGE_SECRETS_DIR:-./secrets/development}/app_password
