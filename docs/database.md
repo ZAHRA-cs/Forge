@@ -50,7 +50,10 @@ reuse an inherited `FORGE_IMAGE` setting.
 
 Checks include actual role restrictions, transaction/session cleanup, secret
 permissions and image-context exclusions, successful/failed migration gating,
-and live PostgreSQL outage/recovery with Gunicorn kept running. Compose one-off
+and live PostgreSQL outage/recovery with Gunicorn kept running. Phase 2.1 adds
+constraint/idempotency/concurrency tests, actual append-only permission denials,
+migration downgrade/re-upgrade, and six-table persistence after database
+container replacement on the same volume. Compose one-off
 runtime checks publish no ports, so no UFW exceptions are needed.
 
 Cleanup removes only the unique test project and newly created image tags.
@@ -78,7 +81,9 @@ Bootstrap scripts run only on an empty volume. Replacing secret files does not
 rotate passwords in an existing database. Do not delete a data volume to rotate
 credentials. Generate/review revisions deliberately; never call `create_all()`
 or run migrations from application startup. The baseline revision introduces no
-domain tables. PostgreSQL volume retention is not a backup strategy.
+domain tables; revision `0002_deployment_schema` adds the six-table deployment
+foundation. See [deployment schema](deployment-schema.md) and
+[ADR 0002](adr/0002-deployment-persistence.md). PostgreSQL volume retention is not a backup strategy.
 
 The default Docker image remains non-root and contains no pytest/tests. Its
 liveness HEALTHCHECK and `server:app` Gunicorn command are unchanged. The test

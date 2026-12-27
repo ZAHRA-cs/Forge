@@ -259,6 +259,35 @@ print('Runtime image excludes pytest, tests and test tooling')
             wait(lambda: inspect(app_id)["State"].get("Health", {}).get("Status") == "healthy")
             record("Existing Docker HEALTHCHECK", "Unchanged liveness command reports healthy")
 
+            # Commit synthetic domain rows, then verify them from the same app
+            # after PostgreSQL restart AND replacement on the same named volume.
+            persistence_id = str(uuid.uuid4())
+            persistence = """import json, sys
+from uuid import UUID, uuid5
+from sqlalchemy import insert, select, text
+from forge import create_app
+from forge.models import Project, Environment, Release, Deployment, DeploymentEvent, ValidationResult
+app = create_app()
+namespace = UUID(sys.argv[2])
+ids = {name: uuid5(namespace, name) for name in ('project', 'environment', 'release', 'deployment', 'event', 'validation')}
+engine = app.extensions['db_engine']
+with engine.begin() as connection:
+ if sys.argv[1] == 'write':
+  connection.execute(insert(Project).values(id=ids['project'], slug='persistence-' + namespace.hex, name='Synthetic persistence', repository_url='https://example.invalid/test.git'))
+  connection.execute(insert(Environment).values(id=ids['environment'], project_id=ids['project'], name='test', target_ref='synthetic'))
+  connection.execute(insert(Release).values(id=ids['release'], project_id=ids['project'], docker_image_id='sha256:' + 'a'*64, origin_target_ref='synthetic', platform='linux/amd64'))
+  connection.execute(insert(Deployment).values(id=ids['deployment'], project_id=ids['project'], environment_id=ids['environment'], release_id=ids['release'], spec_snapshot={'schema_version':1}, state='failed', finished_at=text('CURRENT_TIMESTAMP')))
+  connection.execute(insert(DeploymentEvent).values(id=ids['event'], deployment_id=ids['deployment'], event_type='synthetic.persistence', source='test-runner', occurred_at=text('CURRENT_TIMESTAMP')))
+  connection.execute(insert(ValidationResult).values(id=ids['validation'], deployment_id=ids['deployment'], check_key='synthetic.persistence', phase='pre_switch', status='passed', checker_version='test-1', started_at=text('CURRENT_TIMESTAMP'), finished_at=text('CURRENT_TIMESTAMP')))
+ for model, key in ((Project,'project'),(Environment,'environment'),(Release,'release'),(Deployment,'deployment'),(DeploymentEvent,'event'),(ValidationResult,'validation')):
+  assert connection.scalar(select(model.id).where(model.id == ids[key])) == ids[key]
+print(json.dumps({'operation':sys.argv[1], 'six_tables_verified':True, 'project_id':str(ids['project'])}))
+engine.dispose()
+"""
+            command(["docker", "exec", app_id, "python", "-B", "-c", persistence, "write", persistence_id])
+            volume = next(m["Name"] for m in inspect(db_id)["Mounts"]
+                          if m["Destination"] == "/var/lib/postgresql/data")
+
             command(["docker", "stop", "--time", "5", db_id])
             wait(lambda: phases.update(outage=endpoints(app_id, 503)) or phases["outage"])
             assert inspect(app_id)["State"]["Running"] is True
@@ -266,6 +295,25 @@ print('Runtime image excludes pytest, tests and test tooling')
             command(["docker", "start", db_id])
             wait(lambda: phases.update(recovered=endpoints(app_id, 200)) or phases["recovered"])
             record("Live PostgreSQL recovery", "Same running application/container returns /ready=200 after database restart; /health remains 200")
+            command(["docker", "exec", app_id, "python", "-B", "-c", persistence, "read", persistence_id])
+            record("Domain data survives PostgreSQL restart", "Committed records in all six tables remain readable by the runtime role")
+            assert owns(db_id)
+            command(["docker", "rm", "--force", db_id])
+            command(compose + ["up", "--detach", "--no-deps", "db"], timeout=90)
+            replacement_id = command(compose + ["ps", "--all", "--quiet", "db"]).stdout.decode().strip()
+            assert replacement_id != db_id and owns(replacement_id)
+            assert next(m["Name"] for m in inspect(replacement_id)["Mounts"]
+                        if m["Destination"] == "/var/lib/postgresql/data") == volume
+            wait(lambda: inspect(replacement_id)["State"].get("Health", {}).get("Status") == "healthy")
+            wait(lambda: phases.update(recreated=endpoints(app_id, 200)) or phases["recreated"])
+            command(["docker", "exec", app_id, "python", "-B", "-c", persistence, "read", persistence_id])
+            record("Domain data survives PostgreSQL container recreation",
+                   "Different test-owned database container ID, identical named volume, all six records and application readiness verified")
+            (evidence / "persistence.json").write_text(json.dumps({
+                "original_container_id": db_id, "replacement_container_id": replacement_id,
+                "volume": volume, "six_tables_verified": True,
+            }, indent=2))
+            db_id = replacement_id
             (evidence / "runtime-phases.json").write_text(json.dumps(phases, indent=2))
 
             # Verify the inverse gating condition without corrupting real migrations.
