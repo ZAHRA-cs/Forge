@@ -1,8 +1,10 @@
 # Phase 2.1: deployment persistence
 
-This increment implements six SQLAlchemy models and revision
-`0002_deployment_schema`. It does not implement an API, admission service,
-workers, builds, routing, validation execution, rollback execution, or AI.
+Phase 2.1 implements six SQLAlchemy models and revision
+`0002_deployment_schema`. Phase 2.2 adds the database-only
+[lifecycle service](deployment-lifecycle.md), without a schema change. Neither
+increment implements an API, workers, builds, routing, physical validation,
+rollback execution, or AI.
 Existing liveness/readiness routes and container configuration are unchanged.
 
 ## Relationships
@@ -246,13 +248,14 @@ An image-build failure can finish with no release or runtime resource at all.
 
 The database checks valid row combinations, NOT legal transition edges or
 whether infrastructure is actually safe. It cannot stop an authorized lifecycle
-update falsely declaring recovery complete. Future service code must validate
-edges, increment state_version using compare-and-swap, and append the transition
-event in the same short transaction. Successful checks, compatible targets,
-terminal immutability and write-once assignment of release/source remain service
-responsibilities. No trigger-based state machine is introduced here.
+update falsely declaring recovery complete. The Phase 2.2 lifecycle service
+validates supported edges, increments state_version using compare-and-swap, and
+appends the transition event in the same short transaction. Gate evaluation,
+compatible targets, terminal immutability and write-once release/source assignment
+are service guarantees, not database CHECK guarantees. Physical observations
+remain trusted-executor responsibilities. No trigger-based state machine is used.
 
-Future admission locks the environment row, checks archive/recovery status,
+Lifecycle admission locks the environment row, checks archive/recovery status,
 freezes baseline/specification, inserts the attempt/event, then commits before
 external work. Never hold a database transaction across a build or health poll.
 If recovery hands off to a new rollback, first fence the old worker and reconcile
@@ -268,7 +271,11 @@ reserved after completion. Null keys permit independent requests. No expiry or
 automatic key reuse is implemented.
 
 The future API must authorize access to the environment BEFORE returning an
-existing result, then compare fingerprints for a reused key:
+existing result and delegate fingerprint comparison to the lifecycle service.
+The service already implements canonicalization and comparison; API callers must
+not supply a trusted fingerprint. A future explicit policy-selection field would
+need inclusion in the versioned fingerprint (the current policy is configured
+internally). The integration protocol is:
 
 1. Canonicalize the accepted request with a versioned deterministic encoding.
    Include operation, requested source/ref or artifact, target/environment and
@@ -283,8 +290,9 @@ existing result, then compare fingerprints for a reused key:
    then checking its fingerprint. Never interpret all uniqueness failures as an
    idempotent match: the open-attempt index represents a different conflict.
 
-The database enforces uniqueness, pairing and format only. It does not verify
-hash correctness, canonicalization, caller authorization, or matching semantics.
+The database enforces uniqueness, pairing and format only. The lifecycle service
+adds hash computation, canonicalization and matching semantics; caller
+authorization remains the future transport adapter's responsibility.
 Keys must not contain secrets. Fingerprints are not an authorization mechanism.
 
 ## Privileges and sensitive data
@@ -376,4 +384,6 @@ secret exclusions, startup gating, live outage and cleanup checks remain.
 
 Offline DDL rendering and skipped integration tests do not verify live
 PostgreSQL behavior. Runtime permissions, migrations, concurrency and volume
-persistence are BLOCKED until the disposable Docker/PostgreSQL suite completes.
+persistence require the disposable Docker/PostgreSQL suite. Phase 2.1 local live
+validation passed 90 tests and 16 runner checks; Phase 2.2 validation is reported
+with its implementation review. Offline skips alone are never live verification.

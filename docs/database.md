@@ -20,6 +20,10 @@ Readiness does not yet compare schema revisions; Compose startup is gated by
 successful completion of the Alembic migration service. Applications started
 without database configuration remain live but are not ready.
 
+The framework-independent [Phase 2.2 lifecycle service](deployment-lifecycle.md)
+owns a fresh session/transaction per command. The Flask adapter below remains
+available for unrelated request-scoped database work.
+
 Use explicit transaction blocks:
 
 ```python

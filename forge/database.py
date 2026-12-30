@@ -1,12 +1,9 @@
 from flask import current_app, g
-from sqlalchemy import MetaData, create_engine
-from sqlalchemy.orm import DeclarativeBase, sessionmaker
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 
 from forge.config import database_url
-
-
-class Base(DeclarativeBase):
-    metadata = MetaData(schema="forge")
+from forge.db_base import Base  # Backward-compatible metadata export.
 
 
 def init_db(app):

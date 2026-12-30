@@ -13,7 +13,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import mapped_column, relationship
 
-from forge.database import Base
+from forge.db_base import Base
 
 
 class Identity:
