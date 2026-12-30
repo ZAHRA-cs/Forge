@@ -4,7 +4,7 @@ from alembic import context
 from sqlalchemy import create_engine, pool
 
 from forge.config import database_url
-from forge.database import Base
+from forge.models import Base
 
 
 options = {

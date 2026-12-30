@@ -65,7 +65,7 @@ def test_migration_head_and_role_attributes(database):
     with owner.connect() as connection:
         assert connection.scalar(
             text("SELECT version_num FROM forge.alembic_version")
-        ) == "0001_foundation"
+        ) == "0002_deployment_schema"
         row = connection.execute(text(
             "SELECT rolname, rolsuper, rolcreatedb, rolcreaterole "
             "FROM pg_roles WHERE rolname = current_user"
